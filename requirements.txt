@@ -1,0 +1,6 @@
+# Dependencies of the service itself. The fork's dependencies are installed from the fork:
+#   pip install -r $DSD_PATH/requirements.txt -r $DSD_PATH/mlevol/requirements.txt -r requirements.txt
+# Not pinned, so they do not clash with the versions pinned by the fork.
+Flask>=3.0
+waitress>=3.0
+pytest>=8

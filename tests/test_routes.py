@@ -1,0 +1,228 @@
+"""Routes of mls_dsdifferences with the Flask test client and the synthetic pair of the fork:
+version_a -> version_b: licence mit -> apache-2.0 (C000), `legacy_code` removed (C222), `city` renamed to `town`
+(C223), 6 new rows (C421)."""
+import csv
+import io
+import json
+import os
+import time
+import uuid
+import zipfile
+from pathlib import Path
+
+from conftest import upload_pair
+
+COLUMNS = ["code", "difference", "perspective", "column_or_file", "value_a", "value_b", "detail"]
+EXPECTED = [  # (code, difference, perspective, column_or_file, value_a, value_b)
+    ("C000", "Context (External)", "Related Information", "README.md", "mit", "apache-2.0"),
+    ("C222", "Absent column", "Schema", "legacy_code", "legacy_code", ""),
+    ("C223", "Renamed column", "Schema", "town", "city", "town"),
+    ("C421", "Extra row", "Instances", "", "", ""),
+]
+
+
+def _error(response, status):
+    assert response.status_code == status, response.get_data(as_text=True)
+    body = response.get_json()
+    assert body["success"] is False and isinstance(body["error"], str) and body["error"]
+    return body["error"]
+
+
+def _session_dirs(sessions):
+    return sorted(p.name for p in Path(sessions).iterdir()) if Path(sessions).is_dir() else []
+
+
+# -- health and dictionary ---------------------------------------------------------------------------------------
+def test_health(client):
+    r = client.get("/api/dsd/health")
+    assert r.status_code == 200
+    body = r.get_json()
+    assert body["success"] is True
+    assert body["data"]["status"] == "ok"
+    assert body["data"]["llm"] is False
+    assert isinstance(body["data"]["fork_version"], str) and body["data"]["fork_version"]
+
+
+def test_health_uses_dsd_version(make_client, monkeypatch):
+    monkeypatch.setenv("DSD_VERSION", "v-test")
+    c, _ = make_client(dsd_version="v-test")
+    assert c.get("/api/dsd/health").get_json()["data"]["fork_version"] == "v-test"
+
+
+def test_dictionary_is_the_fork_file(client, dsd_path):
+    r = client.get("/api/dsd/dictionary")
+    assert r.status_code == 200
+    expected = json.loads((dsd_path / "mlevol" / "un_par" / "dictionary_en.json").read_text(encoding="utf-8"))
+    assert r.get_json() == {"success": True, "data": expected}
+
+
+# -- upload ------------------------------------------------------------------------------------------------------
+def test_upload_ok(make_client, fixtures_dir):
+    c, sessions = make_client()
+    r = upload_pair(c, fixtures_dir)
+    assert r.status_code == 201
+    data = r.get_json()["data"]
+    assert str(uuid.UUID(data["session_id"])) == data["session_id"]
+    assert _session_dirs(sessions) == [data["session_id"]]
+    for side in ("a", "b"):
+        v = data[f"version_{side}"]
+        assert v["name"] == f"version_{side}"              # zip name without .zip
+        assert v["n_files"] == 2
+        assert v["files"] == ["README.md", "data/people.csv"]  # relative to the single root folder of the zip
+        assert v["truncated"] is False
+
+
+def test_upload_with_names(client, fixtures_dir):
+    r = upload_pair(client, fixtures_dir, name_a="  v1.0 ", name_b="v2.0")
+    assert r.status_code == 201
+    data = r.get_json()["data"]
+    assert (data["version_a"]["name"], data["version_b"]["name"]) == ("v1.0", "v2.0")
+
+
+def test_upload_without_file_b(make_client, fixtures_dir):
+    c, sessions = make_client()
+    with open(fixtures_dir / "version_a.zip", "rb") as fa:
+        r = c.post("/api/dsd/upload", data={"file_a": (fa, "version_a.zip")}, content_type="multipart/form-data")
+    assert "file_b" in _error(r, 400)
+    assert _session_dirs(sessions) == []
+
+
+def test_upload_not_a_zip(make_client, fixtures_dir):
+    c, sessions = make_client()
+    with open(fixtures_dir / "version_a.zip", "rb") as fa:
+        r = c.post("/api/dsd/upload", content_type="multipart/form-data",
+                   data={"file_a": (fa, "version_a.zip"), "file_b": (io.BytesIO(b"id,name\n1,x\n"), "data.zip")})
+    assert _error(r, 400) == "'file_b' is not a zip file."
+    assert _session_dirs(sessions) == []                    # the failed session is removed
+
+
+def test_upload_zip_slip(make_client, fixtures_dir, tmp_path):
+    evil = tmp_path / "evil.zip"
+    with zipfile.ZipFile(evil, "w") as z:
+        z.writestr("data/ok.csv", "id\n1\n")
+        z.writestr("../outside.txt", "nope")
+    c, sessions = make_client()
+    with open(evil, "rb") as fa, open(fixtures_dir / "version_b.zip", "rb") as fb:
+        r = c.post("/api/dsd/upload", content_type="multipart/form-data",
+                   data={"file_a": (fa, "evil.zip"), "file_b": (fb, "version_b.zip")})
+    message = _error(r, 400)
+    assert message.startswith("'file_a': ") and "('..')" in message    # the message of extraer_zip
+    assert _session_dirs(sessions) == []
+    assert not (tmp_path / "outside.txt").exists() and not (sessions.parent / "outside.txt").exists()
+
+
+def test_upload_too_many_files(make_client, fixtures_dir):
+    c, _ = make_client(max_files=1)
+    assert "more than 1 files" in _error(upload_pair(c, fixtures_dir), 400)
+
+
+def test_upload_too_large(make_client, fixtures_dir):
+    c, sessions = make_client(max_content_length=1024)
+    assert "too large" in _error(upload_pair(c, fixtures_dir), 413)
+    assert _session_dirs(sessions) == []
+
+
+def test_upload_lists_at_most_200_files(client, tmp_path, fixtures_dir):
+    many = tmp_path / "many.zip"
+    with zipfile.ZipFile(many, "w") as z:
+        for i in range(205):
+            z.writestr(f"f{i:03d}.txt", "x")
+    with open(many, "rb") as fa, open(fixtures_dir / "version_b.zip", "rb") as fb:
+        r = client.post("/api/dsd/upload", content_type="multipart/form-data",
+                        data={"file_a": (fa, "many.zip"), "file_b": (fb, "version_b.zip")})
+    v = r.get_json()["data"]["version_a"]
+    assert (v["name"], v["n_files"], len(v["files"]), v["truncated"]) == ("many", 205, 200, True)
+
+
+# -- compare and report ------------------------------------------------------------------------------------------
+def test_compare_synthetic_pair(compared):
+    _, session_id, r, attempts = compared
+    assert r.status_code == 200, r.get_data(as_text=True)
+    body = r.get_json()
+    assert body["success"] is True and set(body["data"]) == {"header", "differences"}
+    header, rows = body["data"]["header"], body["data"]["differences"]
+    assert (header["version_a"], header["version_b"]) == ("version_a", "version_b")
+    assert header["comparison_status"] == "ok"
+    assert (header["n_rows_a"], header["n_rows_b"]) == (30, 36)
+    assert header["n_differences"] == 4
+    for row in rows:
+        assert list(row) == COLUMNS                           # exactly the 7 columns, in order
+    assert [tuple(row[c] for c in COLUMNS[:6]) for row in rows] == EXPECTED
+    assert attempts == []                                     # no network
+
+
+def test_report_csv(compared):
+    c, session_id, _, _ = compared
+    r = c.get(f"/api/dsd/report/{session_id}")
+    assert r.status_code == 200
+    assert r.mimetype == "text/csv" and r.mimetype_params.get("charset") == "utf-8"
+    assert r.headers["Content-Disposition"] == 'attachment; filename="differences_version_a_vs_version_b.csv"'
+    assert int(r.headers["Content-Length"]) == len(r.data)   # complete response: the gateway copies it as is
+    text = r.data.decode("utf-8")
+    rows = list(csv.reader(io.StringIO(text)))
+    assert rows[0] == COLUMNS
+    assert [tuple(row[:6]) for row in rows[1:]] == EXPECTED
+    assert all(len(row) == 7 for row in rows)
+
+
+def test_report_filename_is_sanitized(make_client, fixtures_dir):
+    c, _ = make_client()
+    session_id = upload_pair(c, fixtures_dir, name_a='v1 "old"/../x', name_b="v2 ñ").get_json()["data"]["session_id"]
+    assert c.post(f"/api/dsd/compare/{session_id}").status_code == 200
+    r = c.get(f"/api/dsd/report/{session_id}")
+    assert r.headers["Content-Disposition"] == 'attachment; filename="differences_v1_old_.._x_vs_v2.csv"'
+
+
+def test_report_before_compare(client, fixtures_dir):
+    session_id = upload_pair(client, fixtures_dir).get_json()["data"]["session_id"]
+    assert "not been compared" in _error(client.get(f"/api/dsd/report/{session_id}"), 404)
+
+
+# -- sessions ----------------------------------------------------------------------------------------------------
+def test_unknown_session(client):
+    missing = str(uuid.uuid4())
+    _error(client.post(f"/api/dsd/compare/{missing}"), 404)
+    _error(client.get(f"/api/dsd/report/{missing}"), 404)
+
+
+def test_invalid_session_id(client):
+    good = uuid.uuid4()
+    for bad in ("not-a-uuid", good.hex, "{" + str(good) + "}", "..", "..%2F..%2Fetc", str(good) + "x"):
+        r = client.post(f"/api/dsd/compare/{bad}")
+        assert r.status_code in (400, 404), bad                # 404 only when Flask's router does not match
+        assert r.get_json()["success"] is False
+    assert _error(client.post("/api/dsd/compare/not-a-uuid"), 400) == "Invalid session id."
+    assert _error(client.get(f"/api/dsd/report/{good.hex}"), 400) == "Invalid session id."
+
+
+def test_expired_sessions_are_removed(make_client, fixtures_dir):
+    c, sessions = make_client(session_ttl_hours=2)
+    old = upload_pair(c, fixtures_dir).get_json()["data"]["session_id"]
+    meta = sessions / old / "meta.json"
+    content = json.loads(meta.read_text(encoding="utf-8"))
+    content["created"] = time.time() - 3 * 3600               # 3 hours ago
+    meta.write_text(json.dumps(content), encoding="utf-8")
+    no_meta = sessions / str(uuid.uuid4())                    # a half-created session: its mtime counts
+    no_meta.mkdir()
+    old_time = time.time() - 3 * 3600
+    os.utime(no_meta, (old_time, old_time))
+    foreign = sessions / "not_a_session"                      # not a UUID: never touched
+    foreign.mkdir()
+    os.utime(foreign, (old_time, old_time))
+
+    _error(c.post(f"/api/dsd/compare/{old}"), 404)            # expired: treated as missing (and removed)
+    assert not (sessions / old).exists()
+
+    old2 = upload_pair(c, fixtures_dir).get_json()["data"]["session_id"]
+    meta2 = sessions / old2 / "meta.json"
+    content = json.loads(meta2.read_text(encoding="utf-8"))
+    content["created"] = time.time() - 3 * 3600
+    meta2.write_text(json.dumps(content), encoding="utf-8")
+
+    new = upload_pair(c, fixtures_dir).get_json()["data"]["session_id"]   # creating a session cleans up
+    assert sorted(_session_dirs(sessions)) == sorted([new, "not_a_session"])
+
+
+def test_json_errors_for_unknown_routes(client):
+    assert _error(client.get("/api/dsd/nothing"), 404) == "Route not found."
+    assert _error(client.get("/api/dsd/upload"), 405) == "Method not allowed."

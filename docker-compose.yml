@@ -1,0 +1,29 @@
+# mls_dsdifferences on the MLSToolbox network. The gateway (mls_toolbox_server) reaches it at
+# http://mls_toolbox_dsdifferences:5070 (DSDIFFERENCES_URL). The network must exist before:
+#   docker network create mls-network        (or start the gateway first)
+services:
+  dsdifferences:
+    build:
+      context: .
+      args:
+        DSD_REF: ${DSD_REF:-mlevol/mlstoolbox}
+    image: ${IMAGE_TAG:-mls_dsdifferences:local}
+    container_name: ${CONTAINER_NAME:-mls_toolbox_dsdifferences}
+    environment:
+      - PORT=${PORT:-5070}
+      - MAX_ZIP_MB=${MAX_ZIP_MB:-500}
+      - MAX_FILES=${MAX_FILES:-5000}
+      - SESSION_TTL_HOURS=${SESSION_TTL_HOURS:-2}
+    expose:
+      - "${PORT:-5070}"
+    # Only reachable through the gateway. To call it from the host while debugging, uncomment:
+    # ports:
+    #   - "5070:${PORT:-5070}"
+    networks:
+      - mls-network
+    restart: unless-stopped
+
+networks:
+  mls-network:
+    name: ${DOCKER_NETWORK:-mls-network}
+    external: true

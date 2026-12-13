@@ -1,0 +1,167 @@
+# mls_dsdifferences
+
+MLSToolbox service that shows the **differences between two versions of a dataset**. The user uploads two zip files
+(version A = the old one, version B = the new one) and gets a table of differences in English: one row per
+difference, with 7 columns (`code`, `difference`, `perspective`, `column_or_file`, `value_a`, `value_b`, `detail`),
+classified with the taxonomy v0.1. The table can also be downloaded as CSV.
+
+The comparison is done by the core `mlevol.un_par` of the DSDifferences fork
+([MLEvol/DSDifferences](https://github.com/MLEvol/DSDifferences), branch `mlevol/mlstoolbox`). The fork is **not
+copied** into this repository: the service imports it from `DSD_PATH` (a local checkout, or `/opt/dsd` in the Docker
+image, cloned at build time).
+
+- **No language model.** Tables are compared with the table engine of the original project and metadata with the
+  rules of the mlevol agent without a model. Every rule is described in the fork:
+  [`mlevol/un_par/RULES.md`](https://github.com/MLEvol/DSDifferences/blob/mlevol/mlstoolbox/mlevol/un_par/RULES.md).
+- **No network.** Nothing is downloaded: no Hugging Face, no Ollama (`HF_HUB_OFFLINE=1`; the core also blocks every
+  Hugging Face call during a comparison).
+
+Within MLSToolbox the client (`mls_toolbox_client`) calls the gateway (`mls_toolbox_server`, port 5000), which
+forwards every `/api/dsd/...` route, with the same path, to this service (container `mls_toolbox_dsdifferences`,
+port 5070, network `mls-network`).
+
+## Routes
+
+Every JSON answer is `{"success": true, "data": ...}` or, on error, `{"success": false, "error": "message"}` with the
+right HTTP status. Through the gateway, use port 5000 instead of 5070 (same paths). The gateway cuts requests at
+300 s; a comparison of a small pair takes a few seconds.
+
+| Method and path | What it does | Errors |
+|---|---|---|
+| `GET /api/dsd/health` | `{"status": "ok", "fork_version": "...", "llm": false}` | |
+| `GET /api/dsd/dictionary` | Meaning of every header field, status and column: the content of `mlevol/un_par/dictionary_en.json` of the fork (the single source; the client asks for it here). | |
+| `POST /api/dsd/upload` | Multipart with `file_a` and `file_b` (zips) and optional `name_a`, `name_b`. Creates a session, extracts the zips safely and returns `session_id` and, per version, its name (default: the zip name without `.zip`), number of files and the list of paths (at most 200; `truncated` tells if there are more). Status 201. | 400 missing file, not a zip, unsafe zip (paths with `..`, links, too large once uncompressed, too many files…); 413 upload too large |
+| `POST /api/dsd/compare/<session_id>` | Runs the comparison and returns `{"header": {...}, "differences": [...]}` as the core gives it (see the fork's `mlevol/un_par/README.md`). The result is kept in the session. | 400 invalid id; 404 session not found or expired; 500 the comparison failed |
+| `GET /api/dsd/report/<session_id>` | The differences as CSV (UTF-8, header row, the 7 columns), as an attachment `differences_<version_a>_vs_<version_b>.csv` (names sanitized). | 400 invalid id; 404 session not found, expired or not compared yet |
+
+Examples (from the root of the fork checkout, with the synthetic pair of its tests):
+
+```bash
+curl http://localhost:5070/api/dsd/health
+# {"success": true, "data": {"status": "ok", "fork_version": "mlevol/mlstoolbox", "llm": false}}
+
+curl http://localhost:5070/api/dsd/dictionary
+
+curl -F file_a=@mlevol/tests/fixtures/un_par/version_a.zip \
+     -F file_b=@mlevol/tests/fixtures/un_par/version_b.zip \
+     --form-string name_a=v1 --form-string name_b=v2 \
+     http://localhost:5070/api/dsd/upload
+# {"success": true, "data": {"session_id": "3f2b...", "version_a": {"name": "v1", "n_files": 2,
+#   "files": ["README.md", "data/people.csv"], "truncated": false}, "version_b": {...}}}
+
+curl -X POST http://localhost:5070/api/dsd/compare/<session_id>
+# {"success": true, "data": {"header": {"version_a": "v1", ..., "n_differences": 4}, "differences": [...]}}
+
+curl -OJ http://localhost:5070/api/dsd/report/<session_id>
+# saves differences_v1_vs_v2.csv
+```
+
+```
+code,difference,perspective,column_or_file,value_a,value_b,detail
+C000,Context (External),Related Information,README.md,mit,apache-2.0,The declared licence changed (README YAML header: license).
+C222,Absent column,Schema,legacy_code,legacy_code,,Column 'legacy_code' was removed.
+C223,Renamed column,Schema,town,city,town,Column 'city' was renamed to 'town'.
+C421,Extra row,Instances,,,,New rows were added.
+```
+
+Note for the web client: a browser on another origin cannot read `Content-Disposition` from a `fetch`/XHR response
+(the gateway does not expose it in CORS). Either download the report by navigation (a link to the route) or build the
+file name from `header.version_a` and `header.version_b`.
+
+### Sessions
+
+Each upload creates a folder `<DSD_SESSIONS_DIR>/<session_id>/` with the zips, the extracted versions and, once
+compared, the result. Sessions older than `SESSION_TTL_HOURS` are treated as missing and are removed when a new
+session is created. Only folders named by a UUID are ever removed, and session ids are only accepted in the canonical
+UUID form, so a path in the URL cannot leave the sessions folder.
+
+## Configuration
+
+Environment variables (see [`.env.example`](.env.example); `.env` is never committed):
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `PORT` | `5070` | Port of the service. |
+| `DSD_PATH` | (required) | Root of the DSDifferences fork (the folder that contains `mlevol/un_par`). `/opt/dsd` in Docker. |
+| `DSD_VERSION` | empty | `fork_version` shown by `/health` and in the header. Empty: `git describe` of `DSD_PATH`. Docker: the `DSD_REF` of the build. |
+| `MAX_ZIP_MB` | `500` | Limit of each zip once uncompressed, in MB. The whole upload (two zips) may be up to `2 × MAX_ZIP_MB`. |
+| `MAX_FILES` | `5000` | Limit of files in each zip. |
+| `SESSION_TTL_HOURS` | `2` | Lifetime of a session. |
+| `DSD_SESSIONS_DIR` | `<system temp>/mls_dsdifferences_sessions` | Folder of the sessions (`/tmp/dsd_sessions` in Docker). |
+| `HF_TOKEN` | `sin_conexion` | Placeholder (never a real token): parts of the fork expect it. |
+| `HF_HUB_OFFLINE` | `1` | Keeps `huggingface_hub` offline. |
+
+Waitress also limits a request body to 1 GiB by default (`python -m app.server` raises it to `2 × MAX_ZIP_MB`); the
+gateway has the same 1 GiB default.
+
+## Run locally (without Docker)
+
+Python 3.12. One virtual environment for the service and the fork, outside the repositories, for example
+`~/Documents/mlstoolbox/venv_dsd`:
+
+```bash
+cd ~/Documents/mlstoolbox
+python -m venv venv_dsd
+DSD_PATH=/path/to/DSDifferences                     # a checkout of the fork (branch mlevol/mlstoolbox)
+venv_dsd/Scripts/python -m pip install -r "$DSD_PATH/requirements.txt" -r "$DSD_PATH/mlevol/requirements.txt" \
+                                       -r mls_dsdifferences/requirements.txt
+# (on Linux/macOS: venv_dsd/bin/python)
+```
+
+Run the service and the tests from `mls_dsdifferences/`:
+
+```bash
+cd mls_dsdifferences
+export DSD_PATH=/path/to/DSDifferences
+../venv_dsd/Scripts/python -m app.server                       # port 5070 (PORT)
+../venv_dsd/Scripts/waitress-serve --port=5070 --call app.server:create_app       # the same, as in Docker
+../venv_dsd/Scripts/python -m pytest tests -q                  # tests (they read the synthetic zips from DSD_PATH)
+```
+
+To go through the gateway as well, run it with `DSDIFFERENCES_URL=http://localhost:5070` and call port 5000.
+
+## Run with Docker
+
+```bash
+docker network create mls-network            # once, if the gateway has not created it yet
+docker compose build                         # clones the fork at DSD_REF (default mlevol/mlstoolbox)
+docker compose up -d
+docker compose run --rm dsdifferences python -m pytest tests -q -p no:cacheprovider
+docker compose exec dsdifferences python -c "import urllib.request; print(urllib.request.urlopen('http://localhost:5070/api/dsd/health').read().decode())"
+```
+
+The container is called `mls_toolbox_dsdifferences` and is only on `mls-network` (the gateway reaches it at
+`http://mls_toolbox_dsdifferences:5070`); no port is published on the host (see the comment in
+`docker-compose.yml`). The image runs as an unprivileged user. If the fork repository is private, the `git clone` of the
+build needs credentials.
+
+## How to update the fork version
+
+The version of the core is the build argument `DSD_REF` (a tag or a branch of `MLEvol/DSDifferences`); the image
+sets `DSD_VERSION` to it, so `/api/dsd/health` and every result show it in `fork_version`.
+
+1. Choose the new reference, preferably a tag (a branch moves, and Docker caches the clone layer):
+   `DSD_REF=<tag>` in `.env`, or `export DSD_REF=<tag>`.
+2. Rebuild: `docker compose build --no-cache` (`--no-cache` is needed when `DSD_REF` is a branch whose name did
+   not change).
+3. Run the tests in the new image: `docker compose run --rm dsdifferences python -m pytest tests -q -p no:cacheprovider`.
+4. Restart: `docker compose up -d`, and check `fork_version` in `GET /api/dsd/health`.
+
+Locally: update the checkout in `DSD_PATH`, reinstall its requirements in `venv_dsd` if they changed, and run the
+tests.
+
+## One comparison at a time per process
+
+The core takes a lock: within one process, comparisons run **one at a time** (the agent keeps its cache in module-level
+variables). Waitress threads only queue them; the uploads, the dictionary and the reports are not blocked. To compare
+in parallel, run several processes (several containers behind a load balancer).
+
+## Files
+
+| File | What it does |
+|---|---|
+| `app/server.py` | `create_app()` (Flask app, JSON errors, upload limit) and `python -m app.server` (waitress). |
+| `app/config.py` | Environment variables; imports `mlevol.un_par` from `DSD_PATH`. |
+| `app/routes.py` | The five routes. |
+| `app/sessions.py` | Session folders: creation, validation of ids, expiry. |
+| `tests/` | pytest with the Flask test client and the synthetic pair of the fork. |
