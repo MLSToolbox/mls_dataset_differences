@@ -12,7 +12,7 @@ image, cloned at build time).
 
 - **No language model.** Tables are compared with the table engine of the original project and metadata with the
   rules of the mlevol agent without a model. Every rule is described in the fork:
-  [`mlevol/un_par/RULES.md`](https://github.com/MLEvol/DSDifferences/blob/mlevol/mlstoolbox/mlevol/un_par/RULES.md).
+  [`mlevol/un_par/RULES.md`](https://github.com/MLEvol/DSDifferences/blob/mlstoolbox-v1/mlevol/un_par/RULES.md).
 - **No network.** Nothing is downloaded: no Hugging Face, no Ollama (`HF_HUB_OFFLINE=1`; the core also blocks every
   Hugging Face call during a comparison).
 
@@ -38,7 +38,7 @@ Examples (from the root of the fork checkout, with the synthetic pair of its tes
 
 ```bash
 curl http://localhost:5070/api/dsd/health
-# {"success": true, "data": {"status": "ok", "fork_version": "mlevol/mlstoolbox", "llm": false}}
+# {"success": true, "data": {"status": "ok", "fork_version": "mlstoolbox-v1", "llm": false}}
 
 curl http://localhost:5070/api/dsd/dictionary
 
@@ -124,7 +124,7 @@ To go through the gateway as well, run it with `DSDIFFERENCES_URL=http://localho
 
 ```bash
 docker network create mls-network            # once, if the gateway has not created it yet
-docker compose build                         # clones the fork at DSD_REF (default mlevol/mlstoolbox)
+docker compose build                         # clones the fork at DSD_REF (default mlstoolbox-v1)
 docker compose up -d
 docker compose run --rm dsdifferences python -m pytest tests -q -p no:cacheprovider
 docker compose exec dsdifferences python -c "import urllib.request; print(urllib.request.urlopen('http://localhost:5070/api/dsd/health').read().decode())"

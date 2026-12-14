@@ -6,7 +6,7 @@ services:
     build:
       context: .
       args:
-        DSD_REF: ${DSD_REF:-mlevol/mlstoolbox}
+        DSD_REF: ${DSD_REF:-mlstoolbox-v1}
     image: ${IMAGE_TAG:-mls_dsdifferences:local}
     container_name: ${CONTAINER_NAME:-mls_toolbox_dsdifferences}
     environment:
