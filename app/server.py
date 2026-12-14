@@ -19,6 +19,7 @@ def create_app(settings=None):
     """Create the app. `settings`: a Settings (default: read from the environment)."""
     settings = settings or Settings.from_env()
     core = load_core(settings)
+    preload(core)
 
     app = Flask(__name__)
     app.config["MAX_CONTENT_LENGTH"] = settings.upload_limit
@@ -43,6 +44,16 @@ def create_app(settings=None):
         return jsonify({"success": False, "error": "Internal server error."}), 500
 
     return app
+
+
+def preload(core):
+    """Import now what the first comparison would import (pandas, the table engine, the agent), so that it does not
+    wait. A core without precargar() (older fork) is used as it is."""
+    precargar = getattr(core, "precargar", None)
+    if precargar is None:
+        log.info("the core has no precargar(): the first comparison imports the engine")
+        return
+    log.info("core preloaded in %.1f s", precargar())
 
 
 def main():

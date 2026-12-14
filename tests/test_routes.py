@@ -248,3 +248,37 @@ def test_expired_sessions_are_removed(make_client, fixtures_dir):
 def test_json_errors_for_unknown_routes(client):
     assert _error(client.get("/api/dsd/nothing"), 404) == "Route not found."
     assert _error(client.get("/api/dsd/upload"), 405) == "Method not allowed."
+
+
+# -- preload of the core ------------------------------------------------------------------------------------------
+def test_create_app_preloads_the_core(make_client, monkeypatch):
+    """create_app calls precargar() of the core, so that the first comparison does not import the engine."""
+    import app.server as server
+    calls = []
+    real = server.load_core
+
+    def fake_load_core(settings):
+        core = real(settings)
+        monkeypatch.setattr(core, "precargar", lambda: calls.append("precargar") or 0.0)
+        return core
+
+    monkeypatch.setattr(server, "load_core", fake_load_core)
+    client, _ = make_client()
+    assert calls == ["precargar"]
+    assert client.get("/api/dsd/health").status_code == 200
+
+
+def test_create_app_without_precargar(make_client, monkeypatch):
+    """A core without precargar() (older fork) still starts."""
+    import types
+    import app.server as server
+    real = server.load_core
+
+    def fake_load_core(settings):
+        core = real(settings)
+        return types.SimpleNamespace(**{k: getattr(core, k) for k in ("comparar_par", "diccionario", "version_fork",
+                                                                       "COLUMNAS", "__file__")})
+
+    monkeypatch.setattr(server, "load_core", fake_load_core)
+    client, _ = make_client()
+    assert client.get("/api/dsd/health").status_code == 200

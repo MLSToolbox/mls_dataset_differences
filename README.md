@@ -160,7 +160,7 @@ in parallel, run several processes (several containers behind a load balancer).
 
 | File | What it does |
 |---|---|
-| `app/server.py` | `create_app()` (Flask app, JSON errors, upload limit) and `python -m app.server` (waitress). |
+| `app/server.py` | `create_app()` (Flask app, JSON errors, upload limit; it calls `precargar()` of the core, so that the first comparison does not wait for pandas, the engine and the agent to load) and `python -m app.server` (waitress). |
 | `app/config.py` | Environment variables; imports `mlevol.un_par` from `DSD_PATH`. |
 | `app/routes.py` | The five routes. |
 | `app/sessions.py` | Session folders: creation, validation of ids, expiry. |
