@@ -5,7 +5,6 @@ complete (never streamed, never compressed): the gateway copies the headers and 
 """
 import csv
 import io
-import json
 import logging
 import os
 import re
@@ -48,8 +47,9 @@ def _settings():
 
 
 @lru_cache(maxsize=4)
-def _dictionary(path):
-    return json.loads(Path(path).read_text(encoding="utf-8"))
+def _dictionary(core):
+    """The dictionary of the core (dictionary_en.json plus the taxonomy tree), read once per core module."""
+    return core.diccionario()
 
 
 def _list_files(root):
@@ -98,7 +98,7 @@ def health():
 
 @bp.get("/dictionary")
 def dictionary():
-    return ok(_dictionary(str(Path(_core().__file__).parent / "dictionary_en.json")))
+    return ok(_dictionary(_core()))
 
 
 @bp.post("/upload")
@@ -175,5 +175,6 @@ def report(uuid):
     header = result.get("header", {})
     filename = (f"differences_{_safe_for_filename(header.get('version_a'), 'version_a')}"
                 f"_vs_{_safe_for_filename(header.get('version_b'), 'version_b')}.csv")
-    return Response(out.getvalue().encode("utf-8"), status=200, mimetype="text/csv",
+    # UTF-8 with BOM, so that Excel on Windows shows accents and ñ correctly
+    return Response(out.getvalue().encode("utf-8-sig"), status=200, mimetype="text/csv",
                     headers={"Content-Disposition": f'attachment; filename="{filename}"'})

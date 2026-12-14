@@ -1,6 +1,6 @@
 """Routes of mls_dsdifferences with the Flask test client and the synthetic pair of the fork:
-version_a -> version_b: licence mit -> apache-2.0 (C000), `legacy_code` removed (C222), `city` renamed to `town`
-(C223), 6 new rows (C421)."""
+version_a -> version_b: license mit -> apache-2.0 (C000), `legacy_code` removed (C222), `city` renamed to `town`
+(C223, with the old name in column_or_file), 6 new rows (C421, 30 -> 36 rows)."""
 import csv
 import io
 import json
@@ -16,8 +16,8 @@ COLUMNS = ["code", "difference", "perspective", "column_or_file", "value_a", "va
 EXPECTED = [  # (code, difference, perspective, column_or_file, value_a, value_b)
     ("C000", "Context (External)", "Related Information", "README.md", "mit", "apache-2.0"),
     ("C222", "Absent column", "Schema", "legacy_code", "legacy_code", ""),
-    ("C223", "Renamed column", "Schema", "town", "city", "town"),
-    ("C421", "Extra row", "Instances", "", "", ""),
+    ("C223", "Renamed column", "Schema", "city", "city", "town"),
+    ("C421", "Extra row", "Instances", "", "30", "36"),
 ]
 
 
@@ -49,11 +49,23 @@ def test_health_uses_dsd_version(make_client, monkeypatch):
     assert c.get("/api/dsd/health").get_json()["data"]["fork_version"] == "v-test"
 
 
-def test_dictionary_is_the_fork_file(client, dsd_path):
+def test_dictionary_is_the_fork_dictionary(client, dsd_path):
+    """dictionary_en.json of the fork as it is, plus the taxonomy tree that the core computes (diccionario())."""
+    from mlevol.un_par import diccionario
     r = client.get("/api/dsd/dictionary")
     assert r.status_code == 200
-    expected = json.loads((dsd_path / "mlevol" / "un_par" / "dictionary_en.json").read_text(encoding="utf-8"))
-    assert r.get_json() == {"success": True, "data": expected}
+    data = r.get_json()["data"]
+    assert r.get_json() == {"success": True, "data": diccionario()}
+    on_disk = json.loads((dsd_path / "mlevol" / "un_par" / "dictionary_en.json").read_text(encoding="utf-8"))
+    assert {k: v for k, v in data.items() if k != "taxonomy_v01"} == on_disk
+
+
+def test_dictionary_has_codes_and_taxonomy(client):
+    data = client.get("/api/dsd/dictionary").get_json()["data"]
+    codes = {k for k in data["codes"] if k != "_about"}
+    assert codes == set(data["taxonomy_v01"]) and len(codes) == 33
+    assert data["taxonomy_v01"]["C223"]["path"] == "Schema › Column Set › Column › Renamed column"
+    assert data["codes"]["C421"] and data["codes"]["C223"]
 
 
 # -- upload ------------------------------------------------------------------------------------------------------
@@ -158,11 +170,21 @@ def test_report_csv(compared):
     assert r.mimetype == "text/csv" and r.mimetype_params.get("charset") == "utf-8"
     assert r.headers["Content-Disposition"] == 'attachment; filename="differences_version_a_vs_version_b.csv"'
     assert int(r.headers["Content-Length"]) == len(r.data)   # complete response: the gateway copies it as is
-    text = r.data.decode("utf-8")
+    text = r.data.decode("utf-8-sig")
     rows = list(csv.reader(io.StringIO(text)))
     assert rows[0] == COLUMNS
     assert [tuple(row[:6]) for row in rows[1:]] == EXPECTED
     assert all(len(row) == 7 for row in rows)
+
+
+def test_report_csv_has_bom(compared):
+    """UTF-8 with BOM (Excel on Windows), the same 7 columns in the same order and CRLF line ends."""
+    c, session_id, _, _ = compared
+    data = c.get(f"/api/dsd/report/{session_id}").data
+    assert data[:3] == b"\xef\xbb\xbf"
+    assert data[3:].split(b"\r\n")[0] == ",".join(COLUMNS).encode("ascii")
+    assert data.count(b"\xef\xbb\xbf") == 1
+    assert data.endswith(b"\r\n") and b"\n" not in data.replace(b"\r\n", b"")
 
 
 def test_report_filename_is_sanitized(make_client, fixtures_dir):

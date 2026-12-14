@@ -29,10 +29,10 @@ right HTTP status. Through the gateway, use port 5000 instead of 5070 (same path
 | Method and path | What it does | Errors |
 |---|---|---|
 | `GET /api/dsd/health` | `{"status": "ok", "fork_version": "...", "llm": false}` | |
-| `GET /api/dsd/dictionary` | Meaning of every header field, status and column: the content of `mlevol/un_par/dictionary_en.json` of the fork (the single source; the client asks for it here). | |
+| `GET /api/dsd/dictionary` | Meaning of every header field, status, column and perspective, and a short definition of every code (`codes`): `mlevol.un_par.diccionario()` of the fork, that is `mlevol/un_par/dictionary_en.json` plus `taxonomy_v01` (name, parent, dimension and path of every code, computed from the taxonomy tree of the fork). The single source; the client asks for it here. | |
 | `POST /api/dsd/upload` | Multipart with `file_a` and `file_b` (zips) and optional `name_a`, `name_b`. Creates a session, extracts the zips safely and returns `session_id` and, per version, its name (default: the zip name without `.zip`), number of files and the list of paths (at most 200; `truncated` tells if there are more). Status 201. | 400 missing file, not a zip, unsafe zip (paths with `..`, links, too large once uncompressed, too many files…); 413 upload too large |
 | `POST /api/dsd/compare/<session_id>` | Runs the comparison and returns `{"header": {...}, "differences": [...]}` as the core gives it (see the fork's `mlevol/un_par/README.md`). The result is kept in the session. | 400 invalid id; 404 session not found or expired; 500 the comparison failed |
-| `GET /api/dsd/report/<session_id>` | The differences as CSV (UTF-8, header row, the 7 columns), as an attachment `differences_<version_a>_vs_<version_b>.csv` (names sanitized). | 400 invalid id; 404 session not found, expired or not compared yet |
+| `GET /api/dsd/report/<session_id>` | The differences as CSV (UTF-8 with BOM, so that Excel on Windows shows accents correctly; CRLF line ends; header row, the 7 columns), as an attachment `differences_<version_a>_vs_<version_b>.csv` (names sanitized). | 400 invalid id; 404 session not found, expired or not compared yet |
 
 Examples (from the root of the fork checkout, with the synthetic pair of its tests):
 
@@ -58,10 +58,10 @@ curl -OJ http://localhost:5070/api/dsd/report/<session_id>
 
 ```
 code,difference,perspective,column_or_file,value_a,value_b,detail
-C000,Context (External),Related Information,README.md,mit,apache-2.0,The declared licence changed (README YAML header: license).
+C000,Context (External),Related Information,README.md,mit,apache-2.0,The declared license changed (README YAML header: license).
 C222,Absent column,Schema,legacy_code,legacy_code,,Column 'legacy_code' was removed.
-C223,Renamed column,Schema,town,city,town,Column 'city' was renamed to 'town'.
-C421,Extra row,Instances,,,,New rows were added.
+C223,Renamed column,Schema,city,city,town,Column 'city' was renamed to 'town'.
+C421,Extra row,Instances,,30,36,6 new rows were added (30 → 36).
 ```
 
 Note for the web client: a browser on another origin cannot read `Content-Disposition` from a `fetch`/XHR response
