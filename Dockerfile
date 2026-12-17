@@ -1,10 +1,10 @@
 # mls_dsdifferences: the MLSToolbox service that compares two versions of a dataset (port 5070).
 # The core is not copied into this repository: it is cloned from the DSDifferences fork at build time (DSD_REF).
-#   docker compose build                         (DSD_REF from the environment, default mlstoolbox-v1)
+#   docker compose build                         (DSD_REF from the environment, default mlstoolbox-v2)
 #   docker build --build-arg DSD_REF=<tag> -t mls_dsdifferences .
 FROM python:3.12-slim
 
-ARG DSD_REF=mlstoolbox-v1
+ARG DSD_REF=mlstoolbox-v2
 
 RUN apt-get update \
     && apt-get install -y --no-install-recommends git ca-certificates \
