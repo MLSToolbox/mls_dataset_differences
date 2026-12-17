@@ -52,6 +52,12 @@ def _dictionary(core):
     return core.diccionario()
 
 
+@lru_cache(maxsize=4)
+def _taxonomy(core):
+    """The taxonomy of the core (version, about, dimensions and tree), read once per core module."""
+    return core.taxonomia()
+
+
 def _list_files(root):
     """(number of files, sorted relative POSIX paths) of an extracted version, as carpeta.archivos sees it."""
     root = Path(root)
@@ -99,6 +105,15 @@ def health():
 @bp.get("/dictionary")
 def dictionary():
     return ok(_dictionary(_core()))
+
+
+@bp.get("/taxonomy")
+def taxonomy():
+    """The taxonomy exactly as the core gives it: this service writes no name of it."""
+    core = _core()
+    if not callable(getattr(core, "taxonomia", None)):      # an older core
+        return fail("This version of the comparison core does not provide the taxonomy.", 501)
+    return ok(_taxonomy(core))
 
 
 @bp.post("/upload")

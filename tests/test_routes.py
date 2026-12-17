@@ -14,7 +14,7 @@ from conftest import upload_pair
 
 COLUMNS = ["code", "difference", "perspective", "column_or_file", "value_a", "value_b", "detail"]
 EXPECTED = [  # (code, difference, perspective, column_or_file, value_a, value_b)
-    ("C000", "Context (External)", "Related Information", "README.md", "mit", "apache-2.0"),
+    ("C000", "Context Information", "Related Information", "README.md", "mit", "apache-2.0"),
     ("C222", "Absent column", "Schema", "legacy_code", "legacy_code", ""),
     ("C223", "Renamed column", "Schema", "city", "city", "town"),
     ("C421", "Extra row", "Instances", "", "30", "36"),
@@ -49,23 +49,88 @@ def test_health_uses_dsd_version(make_client, monkeypatch):
     assert c.get("/api/dsd/health").get_json()["data"]["fork_version"] == "v-test"
 
 
+DICTIONARY_KEYS = {"_about", "header", "comparison_status_values", "differences", "perspective_values", "not_included",
+                   "codes", "taxonomy_tree"}
+
+
 def test_dictionary_is_the_fork_dictionary(client, dsd_path):
-    """dictionary_en.json of the fork as it is, plus the taxonomy tree that the core computes (diccionario())."""
+    """The dictionary of the core as it is (diccionario()): the sections of dictionary_en.json of the fork, plus what
+    the core computes from its taxonomy (definitions of the dimensions and codes, and the taxonomy tree)."""
     from mlevol.un_par import diccionario
     r = client.get("/api/dsd/dictionary")
     assert r.status_code == 200
     data = r.get_json()["data"]
     assert r.get_json() == {"success": True, "data": diccionario()}
     on_disk = json.loads((dsd_path / "mlevol" / "un_par" / "dictionary_en.json").read_text(encoding="utf-8"))
-    assert {k: v for k, v in data.items() if k != "taxonomy_v01"} == on_disk
+    assert set(on_disk) <= set(data)
+    for section in ("header", "comparison_status_values", "differences", "not_included"):
+        assert set(data[section]) == set(on_disk[section])
+
+
+def test_dictionary_keeps_its_shape(client):
+    """Same shape as before: the same sections (the tree is now `taxonomy_tree`), every section {key: text}."""
+    data = client.get("/api/dsd/dictionary").get_json()["data"]
+    assert set(data) == DICTIONARY_KEYS
+    assert isinstance(data["_about"], str)
+    for section in DICTIONARY_KEYS - {"_about", "taxonomy_tree"}:
+        assert data[section] and all(isinstance(v, str) and v for v in data[section].values()), section
+    assert set(data["header"]) >= {"version_a", "version_b", "comparison_status", "n_differences", "fork_version"}
+    assert set(data["differences"]) - {"_about"} == set(COLUMNS)
+    for entry in data["taxonomy_tree"].values():
+        assert set(entry) == {"name", "parent", "dimension", "path"}
 
 
 def test_dictionary_has_codes_and_taxonomy(client):
     data = client.get("/api/dsd/dictionary").get_json()["data"]
     codes = {k for k in data["codes"] if k != "_about"}
-    assert codes == set(data["taxonomy_v01"]) and len(codes) == 33
-    assert data["taxonomy_v01"]["C223"]["path"] == "Schema › Column Set › Column › Renamed column"
+    assert len(data["taxonomy_tree"]) == 33
+    # every code with a definition of its own (C220, C310, C320 and C420 are only in the diagram)
+    assert set(data["taxonomy_tree"]) - codes == {"C220", "C310", "C320", "C420"}
+    assert data["taxonomy_tree"]["C223"]["path"] == "Schema › Columns Set › Columns › Renamed column"
+    assert data["taxonomy_tree"]["C000"]["name"] == "Context Information"
     assert data["codes"]["C421"] and data["codes"]["C223"]
+    assert "v0.2" in data["_about"] and "v0.1" not in json.dumps(data)
+
+
+# -- taxonomy ----------------------------------------------------------------------------------------------------
+def test_taxonomy_is_the_core_taxonomy(client):
+    """GET /taxonomy is taxonomia() of the core as it is: the service writes no name."""
+    from mlevol.un_par import taxonomia
+    r = client.get("/api/dsd/taxonomy")
+    assert r.status_code == 200
+    assert r.get_json() == {"success": True, "data": taxonomia()}
+
+
+def test_taxonomy_v02_with_22_leaves(client):
+    data = client.get("/api/dsd/taxonomy").get_json()["data"]
+    assert data["version"] == "v0.2"
+    assert data["about"] and data["document"]
+    assert [d["name"] for d in data["dimensions"]] == ["Related Information", "Schema", "Instances", "Storage"]
+    leaves = [n for n in data["nodes"] if n["is_leaf"]]
+    assert len(data["nodes"]) == 33 and len(leaves) == 22
+    for n in leaves:
+        assert n["name"] and n["definition"] and n["detected_by"] in {"tables", "metadata", "both", "not_shown"}, n
+        assert n["parent"] is None or n["parent"] in {x["code"] for x in data["nodes"]}
+    by_code = {n["code"]: n for n in data["nodes"]}
+    assert by_code["C221"]["path"] == "Schema › Columns Set › Columns › Extra column"
+    assert by_code["C221"]["level"] == 3 and by_code["C720"]["detected_by"] == "not_shown"
+
+
+def test_taxonomy_with_an_older_core(make_client, monkeypatch):
+    """A core without taxonomia() answers 501 with a JSON error (the service still starts)."""
+    import types
+    import app.server as server
+    real = server.load_core
+
+    def fake_load_core(settings):
+        core = real(settings)
+        return types.SimpleNamespace(**{k: getattr(core, k) for k in ("comparar_par", "diccionario", "version_fork",
+                                                                       "COLUMNAS", "__file__")})
+
+    monkeypatch.setattr(server, "load_core", fake_load_core)
+    client, _ = make_client()
+    assert "does not provide the taxonomy" in _error(client.get("/api/dsd/taxonomy"), 501)
+    assert client.get("/api/dsd/health").status_code == 200
 
 
 # -- upload ------------------------------------------------------------------------------------------------------

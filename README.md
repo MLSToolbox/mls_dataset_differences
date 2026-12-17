@@ -3,7 +3,7 @@
 MLSToolbox service that shows the **differences between two versions of a dataset**. The user uploads two zip files
 (version A = the old one, version B = the new one) and gets a table of differences in English: one row per
 difference, with 7 columns (`code`, `difference`, `perspective`, `column_or_file`, `value_a`, `value_b`, `detail`),
-classified with the taxonomy v0.1. The table can also be downloaded as CSV.
+classified with the taxonomy of the fork (today v0.2: the version comes from the core, `GET /api/dsd/taxonomy`). The table can also be downloaded as CSV.
 
 The comparison is done by the core `mlevol.un_par` of the DSDifferences fork
 ([MLEvol/DSDifferences](https://github.com/MLEvol/DSDifferences), branch `mlevol/mlstoolbox`). The fork is **not
@@ -17,8 +17,9 @@ image, cloned at build time).
   Hugging Face call during a comparison).
 
 Within MLSToolbox the client (`mls_toolbox_client`) calls the gateway (`mls_toolbox_server`, port 5000), which
-forwards every `/api/dsd/...` route, with the same path, to this service (container `mls_toolbox_dsdifferences`,
-port 5070, network `mls-network`).
+forwards each `/api/dsd/...` route, with the same path, to this service (container `mls_toolbox_dsdifferences`,
+port 5070, network `mls-network`). The gateway only forwards the routes listed in `ROUTES` of its `app/config.py`:
+a new route of this service must be added there too.
 
 ## Routes
 
@@ -29,7 +30,8 @@ right HTTP status. Through the gateway, use port 5000 instead of 5070 (same path
 | Method and path | What it does | Errors |
 |---|---|---|
 | `GET /api/dsd/health` | `{"status": "ok", "fork_version": "...", "llm": false}` | |
-| `GET /api/dsd/dictionary` | Meaning of every header field, status, column and perspective, and a short definition of every code (`codes`): `mlevol.un_par.diccionario()` of the fork, that is `mlevol/un_par/dictionary_en.json` plus `taxonomy_v01` (name, parent, dimension and path of every code, computed from the taxonomy tree of the fork). The single source; the client asks for it here. | |
+| `GET /api/dsd/dictionary` | Meaning of every header field, status, column and perspective, and the official definition of every code (`codes`): `mlevol.un_par.diccionario()` of the fork, that is the texts of `mlevol/un_par/dictionary_en.json` plus what the core computes from its taxonomy: the definitions of the dimensions (`perspective_values`) and codes (`codes`) and `taxonomy_tree` (name, parent, dimension and path of every code). The single source; the client asks for it here. | |
+| `GET /api/dsd/taxonomy` | The taxonomy exactly as the core gives it (`mlevol.un_par.taxonomia()`): `version` (e.g. `v0.2`), `document`, `about`, `dimensions` (`name`, `definition`) and `nodes` in the order of the tree, each with `code`, `name`, `text_name`, `parent`, `dimension`, `level`, `is_leaf`, `path`, `definition`, `examples`, `note` (how the tool shows the code) and, in the 22 leaf codes, `detected_by` (`tables`, `metadata`, `both` or `not_shown`). The service writes no name of the taxonomy. | 501 the core is too old to provide it |
 | `POST /api/dsd/upload` | Multipart with `file_a` and `file_b` (zips) and optional `name_a`, `name_b`. Creates a session, extracts the zips safely and returns `session_id` and, per version, its name (default: the zip name without `.zip`), number of files and the list of paths (at most 200; `truncated` tells if there are more). Status 201. | 400 missing file, not a zip, unsafe zip (paths with `..`, links, too large once uncompressed, too many files…); 413 upload too large |
 | `POST /api/dsd/compare/<session_id>` | Runs the comparison and returns `{"header": {...}, "differences": [...]}` as the core gives it (see the fork's `mlevol/un_par/README.md`). The result is kept in the session. | 400 invalid id; 404 session not found or expired; 500 the comparison failed |
 | `GET /api/dsd/report/<session_id>` | The differences as CSV (UTF-8 with BOM, so that Excel on Windows shows accents correctly; CRLF line ends; header row, the 7 columns), as an attachment `differences_<version_a>_vs_<version_b>.csv` (names sanitized). | 400 invalid id; 404 session not found, expired or not compared yet |
@@ -41,6 +43,10 @@ curl http://localhost:5070/api/dsd/health
 # {"success": true, "data": {"status": "ok", "fork_version": "mlstoolbox-v1", "llm": false}}
 
 curl http://localhost:5070/api/dsd/dictionary
+
+curl http://localhost:5070/api/dsd/taxonomy
+# {"success": true, "data": {"version": "v0.2", "document": "...", "about": "...", "dimensions": [...],
+#   "nodes": [{"code": "C000", "name": "Context Information", "level": 1, "is_leaf": true, ...}, ...]}}
 
 curl -F file_a=@mlevol/tests/fixtures/un_par/version_a.zip \
      -F file_b=@mlevol/tests/fixtures/un_par/version_b.zip \
