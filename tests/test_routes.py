@@ -49,8 +49,8 @@ def test_health_uses_dsd_version(make_client, monkeypatch):
     assert c.get("/api/dsd/health").get_json()["data"]["fork_version"] == "v-test"
 
 
-DICTIONARY_KEYS = {"_about", "header", "comparison_status_values", "differences", "perspective_values", "not_included",
-                   "codes", "taxonomy_tree"}
+DICTIONARY_KEYS = {"_about", "header", "comparison_status_values", "comparison_status_labels", "comparison_status_sizes",
+                   "differences", "perspective_values", "not_included", "codes", "taxonomy_tree"}
 
 
 def test_dictionary_is_the_fork_dictionary(client, dsd_path):
@@ -63,7 +63,8 @@ def test_dictionary_is_the_fork_dictionary(client, dsd_path):
     assert r.get_json() == {"success": True, "data": diccionario()}
     on_disk = json.loads((dsd_path / "mlevol" / "un_par" / "dictionary_en.json").read_text(encoding="utf-8"))
     assert set(on_disk) <= set(data)
-    for section in ("header", "comparison_status_values", "differences", "not_included"):
+    for section in ("header", "comparison_status_values", "comparison_status_labels", "comparison_status_sizes",
+                    "differences", "not_included"):
         assert set(data[section]) == set(on_disk[section])
 
 
@@ -89,7 +90,16 @@ def test_dictionary_has_codes_and_taxonomy(client):
     assert data["taxonomy_tree"]["C223"]["path"] == "Schema › Columns Set › Columns › Renamed column"
     assert data["taxonomy_tree"]["C000"]["name"] == "Context Information"
     assert data["codes"]["C421"] and data["codes"]["C223"]
-    assert "v0.2" in data["_about"] and "v0.1" not in json.dumps(data)
+    version = client.get("/api/dsd/taxonomy").get_json()["data"]["version"]
+    assert version in data["_about"] and "{version}" not in json.dumps(data)
+
+
+def test_dictionary_explains_every_status(client):
+    """Every status has a label; every one without counts also has the text shown instead of rows x columns."""
+    data = client.get("/api/dsd/dictionary").get_json()["data"]
+    statuses = set(data["comparison_status_values"])
+    assert set(data["comparison_status_labels"]) == statuses
+    assert set(data["comparison_status_sizes"]) == statuses - {"ok"}
 
 
 # -- taxonomy ----------------------------------------------------------------------------------------------------
@@ -101,9 +111,9 @@ def test_taxonomy_is_the_core_taxonomy(client):
     assert r.get_json() == {"success": True, "data": taxonomia()}
 
 
-def test_taxonomy_v02_with_22_leaves(client):
+def test_taxonomy_with_22_leaves(client):
     data = client.get("/api/dsd/taxonomy").get_json()["data"]
-    assert data["version"] == "v0.2"
+    assert isinstance(data["version"], str) and data["version"]
     assert data["about"] and data["document"]
     assert [d["name"] for d in data["dimensions"]] == ["Related Information", "Schema", "Instances", "Storage"]
     leaves = [n for n in data["nodes"] if n["is_leaf"]]

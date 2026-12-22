@@ -3,7 +3,7 @@
 MLSToolbox service that shows the **differences between two versions of a dataset**. The user uploads two zip files
 (version A = the old one, version B = the new one) and gets a table of differences in English: one row per
 difference, with 7 columns (`code`, `difference`, `perspective`, `column_or_file`, `value_a`, `value_b`, `detail`),
-classified with the taxonomy of the fork (today v0.2: the version comes from the core, `GET /api/dsd/taxonomy`). The table can also be downloaded as CSV.
+classified with the taxonomy of the fork (its version comes from the core, `GET /api/dsd/taxonomy`). The table can also be downloaded as CSV.
 
 The comparison is done by the core `mlevol.un_par` of the DSDifferences fork
 ([MLEvol/DSDifferences](https://github.com/MLEvol/DSDifferences), branch `mlevol/mlstoolbox`). The fork is **not
@@ -12,7 +12,7 @@ image, cloned at build time).
 
 - **No language model.** Tables are compared with the table engine of the original project and metadata with the
   rules of the mlevol agent without a model. Every rule is described in the fork:
-  [`mlevol/un_par/RULES.md`](https://github.com/MLEvol/DSDifferences/blob/mlstoolbox-v2/mlevol/un_par/RULES.md).
+  [`mlevol/un_par/RULES.md`](https://github.com/MLEvol/DSDifferences/blob/mlstoolbox-v3/mlevol/un_par/RULES.md).
 - **No network.** Nothing is downloaded: no Hugging Face, no Ollama (`HF_HUB_OFFLINE=1`; the core also blocks every
   Hugging Face call during a comparison).
 
@@ -31,7 +31,7 @@ right HTTP status. Through the gateway, use port 5000 instead of 5070 (same path
 |---|---|---|
 | `GET /api/dsd/health` | `{"status": "ok", "fork_version": "...", "llm": false}` | |
 | `GET /api/dsd/dictionary` | Meaning of every header field, status, column and perspective, and the official definition of every code (`codes`): `mlevol.un_par.diccionario()` of the fork, that is the texts of `mlevol/un_par/dictionary_en.json` plus what the core computes from its taxonomy: the definitions of the dimensions (`perspective_values`) and codes (`codes`) and `taxonomy_tree` (name, parent, dimension and path of every code). The single source; the client asks for it here. | |
-| `GET /api/dsd/taxonomy` | The taxonomy exactly as the core gives it (`mlevol.un_par.taxonomia()`): `version` (e.g. `v0.2`), `document`, `about`, `dimensions` (`name`, `definition`) and `nodes` in the order of the tree, each with `code`, `name`, `text_name`, `parent`, `dimension`, `level`, `is_leaf`, `path`, `definition`, `examples`, `note` (how the tool shows the code) and, in the 22 leaf codes, `detected_by` (`tables`, `metadata`, `both` or `not_shown`). The service writes no name of the taxonomy. | 501 the core is too old to provide it |
+| `GET /api/dsd/taxonomy` | The taxonomy exactly as the core gives it (`mlevol.un_par.taxonomia()`): `version`, `document`, `about`, `dimensions` (`name`, `definition`) and `nodes` in the order of the tree, each with `code`, `name`, `text_name`, `parent`, `dimension`, `level`, `is_leaf`, `path`, `definition`, `examples`, `note` (how the tool shows the code) and, in the 22 leaf codes, `detected_by` (`tables`, `metadata`, `both` or `not_shown`). The service writes no name of the taxonomy. | 501 the core is too old to provide it |
 | `POST /api/dsd/upload` | Multipart with `file_a` and `file_b` (zips) and optional `name_a`, `name_b`. Creates a session, extracts the zips safely and returns `session_id` and, per version, its name (default: the zip name without `.zip`), number of files and the list of paths (at most 200; `truncated` tells if there are more). Status 201. | 400 missing file, not a zip, unsafe zip (paths with `..`, links, too large once uncompressed, too many files…); 413 upload too large |
 | `POST /api/dsd/compare/<session_id>` | Runs the comparison and returns `{"header": {...}, "differences": [...]}` as the core gives it (see the fork's `mlevol/un_par/README.md`). The result is kept in the session. | 400 invalid id; 404 session not found or expired; 500 the comparison failed |
 | `GET /api/dsd/report/<session_id>` | The differences as CSV (UTF-8 with BOM, so that Excel on Windows shows accents correctly; CRLF line ends; header row, the 7 columns), as an attachment `differences_<version_a>_vs_<version_b>.csv` (names sanitized). | 400 invalid id; 404 session not found, expired or not compared yet |
@@ -40,12 +40,12 @@ Examples (from the root of the fork checkout, with the synthetic pair of its tes
 
 ```bash
 curl http://localhost:5070/api/dsd/health
-# {"success": true, "data": {"status": "ok", "fork_version": "mlstoolbox-v2", "llm": false}}
+# {"success": true, "data": {"status": "ok", "fork_version": "mlstoolbox-v3", "llm": false}}
 
 curl http://localhost:5070/api/dsd/dictionary
 
 curl http://localhost:5070/api/dsd/taxonomy
-# {"success": true, "data": {"version": "v0.2", "document": "...", "about": "...", "dimensions": [...],
+# {"success": true, "data": {"version": "...", "document": "...", "about": "...", "dimensions": [...],
 #   "nodes": [{"code": "C000", "name": "Context Information", "level": 1, "is_leaf": true, ...}, ...]}}
 
 curl -F file_a=@mlevol/tests/fixtures/un_par/version_a.zip \
@@ -83,7 +83,13 @@ UUID form, so a path in the URL cannot leave the sessions folder.
 
 ## Configuration
 
-Environment variables (see [`.env.example`](.env.example); `.env` is never committed):
+There is one example file per environment, as in the other MLSToolbox repositories:
+[`.env.local.example`](.env.local.example), [`.env.development.example`](.env.development.example) and
+[`.env.production.example`](.env.production.example). Copy the one you need without `.example` (the copy is never
+committed). They only differ in `ENVIRONMENT`, `IMAGE_TAG` and `CONTAINER_NAME`. Without Docker, the service does not
+read these files: export the variables you need.
+
+Environment variables:
 
 | Variable | Default | Meaning |
 |---|---|---|
@@ -130,14 +136,14 @@ To go through the gateway as well, run it with `DSDIFFERENCES_URL=http://localho
 
 ```bash
 docker network create mls-network            # once, if the gateway has not created it yet
-docker compose build                         # clones the fork at DSD_REF (default mlstoolbox-v2)
-docker compose up -d
-docker compose run --rm dsdifferences python -m pytest tests -q -p no:cacheprovider
-docker compose exec dsdifferences python -c "import urllib.request; print(urllib.request.urlopen('http://localhost:5070/api/dsd/health').read().decode())"
+cp .env.local.example .env.local             # or development / production
+docker compose --env-file .env.local up -d --build      # clones the fork at DSD_REF (default mlstoolbox-v3)
+docker compose --env-file .env.local run --rm dsdifferences python -m pytest tests -q -p no:cacheprovider
+docker compose --env-file .env.local exec dsdifferences python -c "import urllib.request; print(urllib.request.urlopen('http://localhost:5070/api/dsd/health').read().decode())"
 ```
 
-The container is called `mls_toolbox_dsdifferences` and is only on `mls-network` (the gateway reaches it at
-`http://mls_toolbox_dsdifferences:5070`); no port is published on the host (see the comment in
+The container is called `mls_toolbox_dsdifferences` (`mls_toolbox_dsdifferences_dev` in development) and is only on
+`mls-network` (the gateway reaches it at `http://<container name>:5070`); no port is published on the host (see the comment in
 `docker-compose.yml`). The image runs as an unprivileged user. If the fork repository is private, the `git clone` of the
 build needs credentials.
 
@@ -150,7 +156,8 @@ The version of the core is the build argument `DSD_REF` (a tag or a branch of `M
 sets `DSD_VERSION` to it, so `/api/dsd/health` and every result show it in `fork_version`.
 
 1. Choose the new reference, preferably a tag (a branch moves, and Docker caches the clone layer):
-   `DSD_REF=<tag>` in `.env`, or `export DSD_REF=<tag>`.
+   `DSD_REF=<tag>` in the `.env.<environment>` you use. The commands below need `--env-file .env.<environment>` after
+   `docker compose`.
 2. Rebuild: `docker compose build --no-cache` (`--no-cache` is needed when `DSD_REF` is a branch whose name did
    not change).
 3. Run the tests in the new image: `docker compose run --rm dsdifferences python -m pytest tests -q -p no:cacheprovider`.
@@ -183,4 +190,4 @@ in parallel, run several processes (several containers behind a load balancer).
 - **AI assistance:** parts of the code with the help of Claude
   (Anthropic), an AI assistant. Everything was reviewed and tested by the author.
 - **Builds on:** the table engine of [hf-dataset-version-analysis](https://github.com/JoanFerrer99/hf-dataset-version-analysis)
-  (Joan Ferrer) and the dataset-change taxonomy v0.2 (A. Abelló, C. Gómez, L. López and C. Ayala).
+  (Joan Ferrer) and the dataset-change taxonomy (A. Abelló, C. Gómez, L. López and C. Ayala).
