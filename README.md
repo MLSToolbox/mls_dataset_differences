@@ -64,7 +64,7 @@ curl -OJ http://localhost:5070/api/dsd/report/<session_id>
 
 ```
 code,difference,perspective,column_or_file,value_a,value_b,detail
-C000,Context (External),Related Information,README.md,mit,apache-2.0,The declared license changed (README YAML header: license).
+C000,Context Information,Related Information,README.md,mit,apache-2.0,The declared license changed (README YAML header: license).
 C222,Absent column,Schema,legacy_code,legacy_code,,Column 'legacy_code' was removed.
 C223,Renamed column,Schema,city,city,town,Column 'city' was renamed to 'town'.
 C421,Extra row,Instances,,30,36,6 new rows were added (30 → 36).
@@ -103,10 +103,10 @@ gateway has the same 1 GiB default.
 ## Run locally (without Docker)
 
 Python 3.12. One virtual environment for the service and the fork, outside the repositories, for example
-`~/Documents/mlstoolbox/venv_dsd`:
+`venv_dsd` next to the `mls_dsdifferences` folder:
 
 ```bash
-cd ~/Documents/mlstoolbox
+cd /path/to/workspace                               # the folder that contains mls_dsdifferences
 python -m venv venv_dsd
 DSD_PATH=/path/to/DSDifferences                     # a checkout of the fork (branch mlevol/mlstoolbox)
 venv_dsd/Scripts/python -m pip install -r "$DSD_PATH/requirements.txt" -r "$DSD_PATH/mlevol/requirements.txt" \
@@ -143,6 +143,9 @@ build needs credentials.
 
 ## How to update the fork version
 
+This section is the short recipe for a deployment. The whole process (when a change in the original project is
+needed, how a new tag of the fork is made and tested, how to go back) is in [MAINTENANCE.md](MAINTENANCE.md).
+
 The version of the core is the build argument `DSD_REF` (a tag or a branch of `MLEvol/DSDifferences`); the image
 sets `DSD_VERSION` to it, so `/api/dsd/health` and every result show it in `fork_version`.
 
@@ -168,6 +171,16 @@ in parallel, run several processes (several containers behind a load balancer).
 |---|---|
 | `app/server.py` | `create_app()` (Flask app, JSON errors, upload limit; it calls `precargar()` of the core, so that the first comparison does not wait for pandas, the engine and the agent to load) and `python -m app.server` (waitress). |
 | `app/config.py` | Environment variables; imports `mlevol.un_par` from `DSD_PATH`. |
-| `app/routes.py` | The five routes. |
+| `app/routes.py` | The six routes. |
 | `app/sessions.py` | Session folders: creation, validation of ids, expiry. |
 | `tests/` | pytest with the Flask test client and the synthetic pair of the fork. |
+
+## Contributors
+
+- **Carlos Daniel Solis Aguilar**: design and development of this service, of the core `mlevol/un_par` in the
+  DSDifferences fork and of the Dataset Version Differences page of MLSToolbox (research stay in the MLEvol project,
+  UPC, 2026).
+- **AI assistance:** parts of the code with the help of Claude
+  (Anthropic), an AI assistant. Everything was reviewed and tested by the author.
+- **Builds on:** the table engine of [hf-dataset-version-analysis](https://github.com/JoanFerrer99/hf-dataset-version-analysis)
+  (Joan Ferrer) and the dataset-change taxonomy v0.2 (A. Abelló, C. Gómez, L. López and C. Ayala).
