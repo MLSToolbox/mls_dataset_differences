@@ -6,4 +6,4 @@ venv/
 venv_dsd/
 .env
 .env.*
-!.env.example
+!.env.*.example

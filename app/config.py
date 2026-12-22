@@ -1,4 +1,4 @@
-"""Configuration of the service, read from environment variables (see .env.example).
+"""Configuration of the service, read from environment variables (see .env.local.example).
 
 The fork (MLEvol/DSDifferences) is not copied into the service: it is imported from DSD_PATH, which is appended to
 the END of sys.path (the fork root has its own `tests/` folder, which must not hide the service's).

@@ -8,5 +8,6 @@ venv
 venv_dsd
 .env
 .env.*
+!.env.*.example
 *.md
 docker-compose.yml
