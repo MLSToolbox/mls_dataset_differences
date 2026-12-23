@@ -1,4 +1,4 @@
-# mls_dsdifferences on the MLSToolbox network:
+# mls_dvd_taxonomy on the MLSToolbox network:
 #   docker compose --env-file .env.<environment> up -d --build        (local, development or production)
 # The gateway (mls_toolbox_server) reaches it at
 # http://<CONTAINER_NAME>:5070 (its DSDIFFERENCES_URL). The network must exist before:
@@ -9,8 +9,12 @@ services:
       context: .
       args:
         DSD_REF: ${DSD_REF:-mlstoolbox-v3}
-    image: ${IMAGE_TAG:-mls_dsdifferences:local}
-    container_name: ${CONTAINER_NAME:-mls_toolbox_dsdifferences}
+    image: ${IMAGE_TAG:-mls_dvd_taxonomy:local}
+    container_name: ${CONTAINER_NAME:-mls_dvd_taxonomy}
+    # Bind mount, like the other components: after a `git pull`, `docker restart` is enough for changes in app/.
+    # Read only: the service never writes there (its sessions go to DSD_SESSIONS_DIR). The core (/opt/dsd) is in the image.
+    volumes:
+      - ./app:/srv/mls_dvd_taxonomy/app:ro
     environment:
       - ENVIRONMENT=${ENVIRONMENT:-local}
       - PORT=${PORT:-5070}

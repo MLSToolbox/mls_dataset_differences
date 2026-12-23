@@ -1,4 +1,4 @@
-"""Routes of mls_dsdifferences with the Flask test client and the synthetic pair of the fork:
+"""Routes of mls_dvd_taxonomy with the Flask test client and the synthetic pair of the fork:
 version_a -> version_b: license mit -> apache-2.0 (C000), `legacy_code` removed (C222), `city` renamed to `town`
 (C223, with the old name in column_or_file), 6 new rows (C421, 30 -> 36 rows)."""
 import csv

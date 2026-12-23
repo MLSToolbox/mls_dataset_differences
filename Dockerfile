@@ -1,7 +1,7 @@
-# mls_dsdifferences: the MLSToolbox service that compares two versions of a dataset (port 5070).
+# mls_dvd_taxonomy: the MLSToolbox service that compares two versions of a dataset (port 5070).
 # The core is not copied into this repository: it is cloned from the DSDifferences fork at build time (DSD_REF).
 #   docker compose build                         (DSD_REF from the environment, default mlstoolbox-v3)
-#   docker build --build-arg DSD_REF=<tag> -t mls_dsdifferences .
+#   docker build --build-arg DSD_REF=<tag> -t mls_dvd_taxonomy .
 FROM python:3.12-slim
 
 ARG DSD_REF=mlstoolbox-v3
@@ -16,9 +16,11 @@ RUN pip install --no-cache-dir --timeout=120 --retries=5 \
         -r /opt/dsd/requirements.txt -r /opt/dsd/mlevol/requirements.txt \
     && python -m compileall -q /opt/dsd/mlevol /opt/dsd/src
 
-WORKDIR /srv/mls_dsdifferences
+WORKDIR /srv/mls_dvd_taxonomy
 COPY requirements.txt ./
 RUN pip install --no-cache-dir --timeout=120 --retries=5 -r requirements.txt
+# Copy of app as a fallback for standalone builds (without docker compose).
+# With docker compose, the bind mount ./app:/srv/mls_dvd_taxonomy/app:ro replaces it.
 COPY app ./app
 COPY tests ./tests
 
