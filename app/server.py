@@ -1,4 +1,4 @@
-"""The Flask app of mls_dsdifferences.
+"""The Flask app of mls_dvd_taxonomy.
 
     waitress-serve --host=0.0.0.0 --port=5070 --call app.server:create_app      (what the Docker image runs)
     python -m app.server                                                         (same, port from PORT)

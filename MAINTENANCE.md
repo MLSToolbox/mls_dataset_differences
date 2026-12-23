@@ -3,6 +3,8 @@
 How the Dataset Version Differences tool of MLSToolbox is built from several repositories, how to install it, and how
 to update it when something changes upstream, without breaking MLSToolbox.
 
+> The service repository, `mls_dvd_taxonomy`, was called `mls_dsdifferences` before; GitHub redirects the old name.
+>
 > Placeholders such as `<server>` or `/path/to/...` stand for values of your own machine. No real server names,
 > users or tokens are written in this file on purpose.
 
@@ -17,7 +19,7 @@ JoanFerrer99/hf-dataset-version-analysis      (original project: eligibility, ve
 MLEvol/DSDifferences                          (fork; branch mlevol/mlstoolbox, folder mlevol/un_par)
         │  git tag mlstoolbox-vN               (a fixed, tested version of the core)
         ▼
-MLSToolbox/mls_dsdifferences                  (Flask service + Dockerfile; DSD_REF=mlstoolbox-vN)
+MLSToolbox/mls_dvd_taxonomy                  (Flask service + Dockerfile; DSD_REF=mlstoolbox-vN)
         │  /api/dsd/*  on port 5070, Docker network mls-network
         ▼
 MLSToolbox/mls_toolbox_server                 (gateway: SERVICES and ROUTES in app/config.py)
@@ -35,7 +37,7 @@ is therefore a deliberate, tested step, and going back is just setting the previ
 | `JoanFerrer99/hf-dataset-version-analysis` | `main` | Joan's pipeline and the table engine (`src/diffengine`) | Joan. Never push there. |
 | `MLEvol/DSDifferences` | `mlevol/mlstoolbox` | The core of the tool (`mlevol/un_par`), the metadata rules, `mlevol/taxonomia.json` | MLEvol. Tags `mlstoolbox-v1`, `mlstoolbox-v2`, `mlstoolbox-v3`, … |
 | `MLEvol/DSDifferences` | `mlevol/integracion` | The research pipeline (large samples for Joan's warehouse). **Independent of MLSToolbox.** | MLEvol |
-| `MLSToolbox/mls_dsdifferences` | `main` / `develop` | HTTP service: safe zip upload, sessions, compare, CSV report | MLSToolbox |
+| `MLSToolbox/mls_dvd_taxonomy` | `main` / `develop` | HTTP service: safe zip upload, sessions, compare, CSV report | MLSToolbox |
 | `MLSToolbox/mls_toolbox_server` | `develop` | Gateway routes `/api/dsd/*` | MLSToolbox (pull request) |
 | `MLSToolbox/mls_toolbox_client` | `develop` | The page, the Taxonomy and Dictionary windows, the Overview charts | MLSToolbox (pull request) |
 
@@ -49,7 +51,7 @@ The service routes are: `GET /api/dsd/health`, `GET /api/dsd/dictionary`, `GET /
 
 ### 2.1 With Docker (normal deployment)
 
-1. Clone `MLSToolbox/mls_dsdifferences` and copy the `.example` file of the environment
+1. Clone `MLSToolbox/mls_dvd_taxonomy` and copy the `.example` file of the environment
    (for example `.env.development.example` to `.env.development`). Every variable is explained in the
    README ("Configuration"). The important ones:
    - `DSD_REF`: the fork tag to build from (today `mlstoolbox-v3`);
@@ -57,8 +59,8 @@ The service routes are: `GET /api/dsd/health`, `GET /api/dsd/dictionary`, `GET /
    - `HF_TOKEN=sin_conexion` and `HF_HUB_OFFLINE=1`: placeholders. Parts of the fork expect the variable, but the
      tool never connects to Hugging Face. **Never put a real token there.**
 2. Build and start the container (README, "Run with Docker"): `docker network create mls-network` once, then
-   `docker compose --env-file .env.<environment> up -d --build`. It joins `mls-network` as `mls_toolbox_dsdifferences`
-   (`mls_toolbox_dsdifferences_dev` in development) and publishes no port on the host. The Dockerfile clones `MLEvol/DSDifferences` at `DSD_REF` (public, no credentials
+   `docker compose --env-file .env.<environment> up -d --build`. It joins `mls-network` as `mls_dvd_taxonomy`
+   (`mls_dvd_taxonomy_dev` in development) and publishes no port on the host. With the team's script, see section 2.3. The Dockerfile clones `MLEvol/DSDifferences` at `DSD_REF` (public, no credentials
    needed) and installs its requirements.
 3. In `mls_toolbox_server`, the service must be registered in `SERVICES` and its routes in `ROUTES`
    (`app/config.py`). Restart the gateway.
@@ -75,6 +77,78 @@ The service routes are: `GET /api/dsd/health`, `GET /api/dsd/dictionary`, `GET /
 - Test with the synthetic pair of the fork, `mlevol/tests/fixtures/un_par/version_a.zip` and `version_b.zip`
   (a CSV and a README in each). The page must show 4 differences (C000, C222, C223, C421), the Overview, the
   Taxonomy and Dictionary windows and the CSV download, with no errors in the browser console.
+
+### 2.3 Deploying with the team's update script
+
+The team's script (`update_project.sh`) treats every component in the same way: it updates `$HOME/<repository>` on the
+branch `develop` and uses the image `<repository>:development` and the container `<repository>_dev`. This service follows
+the same names.
+
+**Lines to add to `update_project.sh`**
+
+```bash
+# in CONTAINERS
+[mls_dvd_taxonomy]="mls_dvd_taxonomy_dev"
+# in IMAGES
+[mls_dvd_taxonomy]="mls_dvd_taxonomy:development"
+# in PROJECTS, one more element
+mls_dvd_taxonomy
+```
+
+**Before the first deployment**
+
+1. Clone the repository in `$HOME` and create its environment file:
+   ```bash
+   cd "$HOME"
+   git clone -b develop https://github.com/MLSToolbox/mls_dvd_taxonomy.git
+   cd mls_dvd_taxonomy
+   cp .env.development.example .env.development
+   ```
+2. Create the container. The first time a restart is not enough, because the container does not exist yet:
+   ```bash
+   docker network inspect mls-network >/dev/null 2>&1 || docker network create mls-network
+   docker compose --env-file .env.development up -d --build
+   ```
+   The first build takes longer than the next ones: it clones the fork at `DSD_REF` and installs its requirements.
+3. In the `.env.development` of the gateway on the server (`git pull` does not change that file) there must be:
+   ```bash
+   DSDIFFERENCES_URL=http://mls_dvd_taxonomy_dev:5070
+   ```
+4. The gateway must have `develop` up to date and be restarted, so that it registers the routes `/api/dsd/*`. After a
+   change in its `.env.development`, `docker restart` is not enough (it keeps the old variables); recreate it, in the
+   folder of the gateway:
+   ```bash
+   git pull
+   docker compose --env-file .env.development up -d --force-recreate
+   ```
+
+**Test**
+
+```bash
+# from the container of the gateway to the service
+docker exec mls_toolbox_server_dev wget -qO- http://mls_dvd_taxonomy_dev:5070/api/dsd/health
+# from the server, through the gateway (5001 is its port in development)
+curl http://localhost:5001/api/dsd/health
+```
+
+**What each change needs afterwards**
+
+- `app/`: `git pull` and `docker restart mls_dvd_taxonomy_dev`. The folder `./app` is mounted over the copy in the image.
+- `DSD_REF`, `requirements.txt`, `Dockerfile` or `tests/`: `docker compose --env-file .env.development up -d --build`. The
+  core (`/opt/dsd`) is inside the image, so a new `DSD_REF` always needs a build.
+- Other variables of `.env.development`, or `docker-compose.yml`: `docker compose --env-file .env.development up -d`.
+
+`./app` is mounted read only (`:ro`): the service never writes there, so nothing in the container can change the code of
+the clone.
+
+The service runs as the unprivileged user `dsd` (uid 10001), which must be able to read `./app`. To check it:
+
+```bash
+docker exec mls_dvd_taxonomy_dev sh -c 'id -un; cat app/*.py >/dev/null && echo readable'
+```
+
+If it answers "Permission denied", the clone was made with a restrictive `umask`: run `chmod -R a+rX app` in the clone and
+restart the container.
 
 ---
 
@@ -138,7 +212,7 @@ For example a new metadata rule, a fix in `mlevol/un_par`, or new names in `mlev
 
 This is the only step that changes what MLSToolbox users see.
 
-1. In `mls_dsdifferences`, in a branch, replace the old tag with the new one in **every** place it appears: the
+1. In `mls_dvd_taxonomy`, in a branch, replace the old tag with the new one in **every** place it appears: the
    three `.env.*.example`, `docker-compose.yml`, the `Dockerfile` (two places) and the README (the links to `RULES.md` and
    the examples). `grep -rn "mlstoolbox-v"` lists them. This changes the **default** of the repository; a single
    deployment can also try a tag without a commit, with `DSD_REF=<tag>` in its `.env.<environment>`. The files
@@ -156,7 +230,7 @@ This is the only step that changes what MLSToolbox users see.
 
 ### Case D: a change in the service API
 
-If a route is added or renamed in `mls_dsdifferences`, the gateway must know it (`ROUTES` in
+If a route is added or renamed in `mls_dvd_taxonomy`, the gateway must know it (`ROUTES` in
 `mls_toolbox_server/app/config.py`) and the client must call it. Change the three repositories in `feature/...`
 branches created from `develop`, and merge them with pull requests in this order: service, gateway, client.
 
@@ -175,7 +249,7 @@ service do not change.
 | Joan changes `requirements.txt` (above all `huggingface_hub`) | Tests fail or the image does not build | Install, run all the tests, check the synthetic pair |
 | Joan adds columns or codes to the table engine | New fields in the comparison result | Check `mlevol/un_par` and `dictionary_en.json` |
 | The taxonomy changes (names, codes, version) | Names in the page, Taxonomy window | See section 6; the client reads everything from the service |
-| A new tag is not in every file of `mls_dsdifferences` | `/api/dsd/health` shows another version | `grep -rn "mlstoolbox-v"` and fix the missing place |
+| A new tag is not in every file of `mls_dvd_taxonomy` | `/api/dsd/health` shows another version | `grep -rn "mlstoolbox-v"` and fix the missing place |
 | The first comparison is slow | A few seconds after a restart | The service preloads the core at start; if it is still slow, run one comparison to warm it up |
 
 ---
@@ -187,7 +261,7 @@ service do not change.
 - [ ] `comprobar_upstream.py` all `OK`; Joan's tests and `mlevol/tests` pass.
 - [ ] The synthetic pair of the fork gives the expected 4 differences.
 - [ ] New tag `mlstoolbox-vN+1` pushed (never move an old tag).
-- [ ] `DSD_REF` changed in every file of `mls_dsdifferences`, image rebuilt.
+- [ ] `DSD_REF` changed in every file of `mls_dvd_taxonomy`, image rebuilt.
 - [ ] `/api/dsd/health` shows the new tag; one comparison in the page works with no console errors.
 - [ ] Pull requests to `develop`; the previous tag written down for a rollback.
 
@@ -241,7 +315,7 @@ In **every** case the change reaches MLSToolbox with a new tag of the fork (case
 
 **Pull requests to `develop`, in this order**
 
-- [ ] 1. `mls_dsdifferences` (service)
+- [ ] 1. `mls_dvd_taxonomy` (service)
 - [ ] 2. `mls_toolbox_server` (gateway)
 - [ ] 3. `mls_toolbox_client` (client)
 
@@ -254,7 +328,7 @@ different:
 |---|---|---|---|
 | Branch | your own | `develop` | `main` |
 | File (copy of its `.example`) | `.env.local` | `.env.development` | `.env.production` |
-| Service container | `mls_toolbox_dsdifferences` | `mls_toolbox_dsdifferences_dev` | `mls_toolbox_dsdifferences` |
+| Service container | `mls_dvd_taxonomy` | `mls_dvd_taxonomy_dev` | `mls_dvd_taxonomy` |
 | Gateway container | `mls_toolbox_server` | `mls_toolbox_server_dev` | `mls_toolbox_server` |
 | Client container | `mls_toolbox_client` | `mls_toolbox_client_dev` | `mls_toolbox_client` |
 | Service port (only inside the network) | 5070 | 5070 | 5070 |
@@ -283,9 +357,9 @@ different:
 - [ ] From inside the network, the gateway reaches the service:
       ```bash
       # development
-      docker exec mls_toolbox_server_dev wget -qO- http://mls_toolbox_dsdifferences_dev:5070/api/dsd/health
+      docker exec mls_toolbox_server_dev wget -qO- http://mls_dvd_taxonomy_dev:5070/api/dsd/health
       # production
-      docker exec mls_toolbox_server wget -qO- http://mls_toolbox_dsdifferences:5070/api/dsd/health
+      docker exec mls_toolbox_server wget -qO- http://mls_dvd_taxonomy:5070/api/dsd/health
       ```
 - [ ] Through the gateway, on the server: `curl http://localhost:5001/api/dsd/health` (development) or
       `curl http://localhost:5000/api/dsd/health` (production). `fork_version` must be the `DSD_REF` of that environment.

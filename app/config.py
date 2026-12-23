@@ -35,7 +35,7 @@ class Settings:
     max_zip_mb: float = 500
     max_files: int = 5000
     session_ttl_hours: float = 2
-    sessions_dir: str = field(default_factory=lambda: str(Path(tempfile.gettempdir()) / "mls_dsdifferences_sessions"))
+    sessions_dir: str = field(default_factory=lambda: str(Path(tempfile.gettempdir()) / "mls_dvd_taxonomy_sessions"))
     max_content_length: int = 0          # 0: 2 x max_zip_mb
 
     @classmethod

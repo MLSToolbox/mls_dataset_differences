@@ -1,4 +1,6 @@
-# mls_dsdifferences
+# mls_dvd_taxonomy
+
+> This repository was called `mls_dsdifferences` before; GitHub redirects the old name to this one.
 
 MLSToolbox service that shows the **differences between two versions of a dataset**. The user uploads two zip files
 (version A = the old one, version B = the new one) and gets a table of differences in English: one row per
@@ -17,7 +19,7 @@ image, cloned at build time).
   Hugging Face call during a comparison).
 
 Within MLSToolbox the client (`mls_toolbox_client`) calls the gateway (`mls_toolbox_server`, port 5000), which
-forwards each `/api/dsd/...` route, with the same path, to this service (container `mls_toolbox_dsdifferences`,
+forwards each `/api/dsd/...` route, with the same path, to this service (container `mls_dvd_taxonomy`,
 port 5070, network `mls-network`). The gateway only forwards the routes listed in `ROUTES` of its `app/config.py`:
 a new route of this service must be added there too.
 
@@ -99,7 +101,7 @@ Environment variables:
 | `MAX_ZIP_MB` | `500` | Limit of each zip once uncompressed, in MB. The whole upload (two zips) may be up to `2 × MAX_ZIP_MB`. |
 | `MAX_FILES` | `5000` | Limit of files in each zip. |
 | `SESSION_TTL_HOURS` | `2` | Lifetime of a session. |
-| `DSD_SESSIONS_DIR` | `<system temp>/mls_dsdifferences_sessions` | Folder of the sessions (`/tmp/dsd_sessions` in Docker). |
+| `DSD_SESSIONS_DIR` | `<system temp>/mls_dvd_taxonomy_sessions` | Folder of the sessions (`/tmp/dsd_sessions` in Docker). |
 | `HF_TOKEN` | `sin_conexion` | Placeholder (never a real token): parts of the fork expect it. |
 | `HF_HUB_OFFLINE` | `1` | Keeps `huggingface_hub` offline. |
 
@@ -109,21 +111,21 @@ gateway has the same 1 GiB default.
 ## Run locally (without Docker)
 
 Python 3.12. One virtual environment for the service and the fork, outside the repositories, for example
-`venv_dsd` next to the `mls_dsdifferences` folder:
+`venv_dsd` next to the `mls_dvd_taxonomy` folder:
 
 ```bash
-cd /path/to/workspace                               # the folder that contains mls_dsdifferences
+cd /path/to/workspace                               # the folder that contains mls_dvd_taxonomy
 python -m venv venv_dsd
 DSD_PATH=/path/to/DSDifferences                     # a checkout of the fork (branch mlevol/mlstoolbox)
 venv_dsd/Scripts/python -m pip install -r "$DSD_PATH/requirements.txt" -r "$DSD_PATH/mlevol/requirements.txt" \
-                                       -r mls_dsdifferences/requirements.txt
+                                       -r mls_dvd_taxonomy/requirements.txt
 # (on Linux/macOS: venv_dsd/bin/python)
 ```
 
-Run the service and the tests from `mls_dsdifferences/`:
+Run the service and the tests from `mls_dvd_taxonomy/`:
 
 ```bash
-cd mls_dsdifferences
+cd mls_dvd_taxonomy
 export DSD_PATH=/path/to/DSDifferences
 ../venv_dsd/Scripts/python -m app.server                       # port 5070 (PORT)
 ../venv_dsd/Scripts/waitress-serve --port=5070 --call app.server:create_app       # the same, as in Docker
@@ -142,9 +144,11 @@ docker compose --env-file .env.local run --rm dsdifferences python -m pytest tes
 docker compose --env-file .env.local exec dsdifferences python -c "import urllib.request; print(urllib.request.urlopen('http://localhost:5070/api/dsd/health').read().decode())"
 ```
 
-The container is called `mls_toolbox_dsdifferences` (`mls_toolbox_dsdifferences_dev` in development) and is only on
+The container is called `mls_dvd_taxonomy` (`mls_dvd_taxonomy_dev` in development) and is only on
 `mls-network` (the gateway reaches it at `http://<container name>:5070`); no port is published on the host (see the comment in
-`docker-compose.yml`). The image runs as an unprivileged user. If the fork repository is private, the `git clone` of the
+`docker-compose.yml`). The image runs as an unprivileged user. `./app` is mounted read only over the copy in the image,
+so after a change in `app/` it is enough to restart the container; `DSD_REF`, `requirements.txt`, `Dockerfile` and
+`tests/` need `--build`. If the fork repository is private, the `git clone` of the
 build needs credentials.
 
 ## How to update the fork version
