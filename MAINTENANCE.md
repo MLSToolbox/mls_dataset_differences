@@ -15,9 +15,9 @@ JoanFerrer99/hf-dataset-version-analysis      (original project: eligibility, ve
         │  git merge (only when we decide to)
         ▼
 MLEvol/DSDifferences                          (fork; branch mlevol/mlstoolbox, folder mlevol/un_par)
-        │  git tag mlstoolbox-vN               (a fixed, tested version of the core)
+        │  git tag mlstoolbox-vN              (a fixed, tested version of the core)
         ▼
-MLSToolbox/mls_dsdifferences                  (Flask service + Dockerfile; DSD_REF=mlstoolbox-vN)
+MLSToolbox/mls_dataset_differences            (Flask service + Dockerfile; DSD_REF=mlstoolbox-vN)
         │  /api/dsd/*  on port 5070, Docker network mls-network
         ▼
 MLSToolbox/mls_toolbox_server                 (gateway: SERVICES and ROUTES in app/config.py)
@@ -35,7 +35,7 @@ is therefore a deliberate, tested step, and going back is just setting the previ
 | `JoanFerrer99/hf-dataset-version-analysis` | `main` | Joan's pipeline and the table engine (`src/diffengine`) | Joan. Never push there. |
 | `MLEvol/DSDifferences` | `mlevol/mlstoolbox` | The core of the tool (`mlevol/un_par`), the metadata rules, `mlevol/taxonomia.json` | MLEvol. Tags `mlstoolbox-v1`, `mlstoolbox-v2`, … |
 | `MLEvol/DSDifferences` | `mlevol/integracion` | The research pipeline (large samples for Joan's warehouse). **Independent of MLSToolbox.** | MLEvol |
-| `MLSToolbox/mls_dsdifferences` | `main` / `develop` | HTTP service: safe zip upload, sessions, compare, CSV report | MLSToolbox |
+| `MLSToolbox/mls_dataset_differences` | `main` / `develop` | HTTP service: safe zip upload, sessions, compare, CSV report | MLSToolbox |
 | `MLSToolbox/mls_toolbox_server` | `develop` | Gateway routes `/api/dsd/*` | MLSToolbox (pull request) |
 | `MLSToolbox/mls_toolbox_client` | `develop` | The page, the Taxonomy and Dictionary windows, the Overview charts | MLSToolbox (pull request) |
 
@@ -192,9 +192,9 @@ service do not change.
 |---|---|---|
 | `mlstoolbox-v1` | `7637c50` | First version: two zips, table engine + metadata rules, dictionary for the end user, row counts in C421/C422 |
 | `mlstoolbox-v2` | `bf694ce` | Taxonomy v0.2 (names, definitions, "detected by") and `GET /taxonomy` for the Taxonomy window |
+| `mlstoolbox-v3` | `76c36e1` | Taxonomy v0.2 with some fixes |
 
-Planned for `mlstoolbox-v3`: the version date and the commits stop counting as C000 (decision of 8 December), and
-the matching rule for the dates declared in Croissant.
+Planned for `mlstoolbox-v4`: the version date and the commits stop counting as C000 (decision of 8 December), and the matching rule for the dates declared in Croissant.
 
 ---
 
@@ -211,3 +211,5 @@ git remote set-url --push upstream NO_PUSH
 ```bash
 git config --unset remote.origin.pushurl && git push origin <branch> ; git config remote.origin.pushurl NO_PUSH
 ```
+
+| `mlstoolbox-v2` | `bf694ce` | Taxonomy v0.2 (names, definitions, "detected by") and `GET /taxonomy` for the Taxonomy window |
